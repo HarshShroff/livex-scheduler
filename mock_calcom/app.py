@@ -70,9 +70,9 @@ class State:
             return d
 
         d1, d2 = nxt(day, 1), nxt(day, 2)
-        self.add_booking("Roadmap sync", datetime.combine(d1, time(15, 0), tz), 30, 1001, "Priya Nair", "priya@example.com")
-        self.add_booking("Investor catch-up", datetime.combine(d1, time(11, 0), tz), 60, 1002, "Sam Okafor", "sam@example.com")
-        self.add_booking("Design review", datetime.combine(d2, time(10, 0), tz), 30, 1001, "Lee Chen", "lee@example.com")
+        self.add_booking("Roadmap sync", datetime.combine(d1, time(15, 0), tz), 30, 1001, "Tony Stark", "tony@stark.com")
+        self.add_booking("Investor catch-up", datetime.combine(d1, time(11, 0), tz), 60, 1002, "Thanos", "thanos@universe.com")
+        self.add_booking("Design review", datetime.combine(d2, time(10, 0), tz), 30, 1001, "Steve Rogers", "steve@example.com")
 
     def add_booking(self, title, start, minutes, et_id, name, email, tz_name=HOST_TZ) -> dict:
         self._next_id += 1
@@ -110,7 +110,7 @@ class State:
         d["createdAt"] = d["updatedAt"] = _iso(b["createdAt"])
         et = next((e for e in EVENT_TYPES if e["id"] == b["eventTypeId"]), None)
         d["eventType"] = {"id": b["eventTypeId"], "slug": et["slug"] if et else ""}
-        d["hosts"] = [{"id": 1, "name": "Founder", "email": "founder@example.com", "username": "founder",
+        d["hosts"] = [{"id": 1, "name": "Nick Fury", "email": "nick.fury@example.com", "username": "nickfury",
                        "timeZone": HOST_TZ}]
         d["attendees"] = [{**a, "displayEmail": a["email"], "absent": False} for a in b["attendees"]]
         return d

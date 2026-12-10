@@ -1,5 +1,7 @@
 from datetime import timedelta
 
+import pytest
+
 from scheduler.calcom import CalComError
 from tests.conftest import NOW, booking_uid
 
@@ -31,6 +33,21 @@ def test_slots_respect_existing_bookings_and_hours(toolbox, session):
     assert r["slots_by_day"]["Fri 2026-12-11"][0].endswith("-05:00")
 
 
+@pytest.mark.parametrize(("timezone", "first_slot", "eleven_am_available"), [
+    ("Europe/Berlin", "2026-12-11T15:00+01:00", False),
+    ("America/Los_Angeles", "2026-12-11T06:00-08:00", True),
+])
+def test_slots_follow_session_timezone_and_host_availability(toolbox, session, cal_state, timezone, first_slot,
+                                                             eleven_am_available):
+    session.tz_name = timezone
+    r = run(toolbox, session, "find_available_slots", event_type_id=1001, start="2026-12-11", end="2026-12-11")
+
+    friday = r["slots_by_day"]["Fri 2026-12-11"]
+    assert friday[0] == first_slot
+    assert any(slot.startswith("2026-12-11T11:") for slot in friday) is eleven_am_available
+    assert cal_state.requests[-1]["params"]["timeZone"] == timezone
+
+
 def test_slots_over_two_weeks_are_thinned_and_flagged(toolbox, session):
     r = run(toolbox, session, "find_available_slots", event_type_id=1001, start="2026-12-11", end="2026-12-31")
     assert r["ok"] and r["thinned"] and r["total_slots"] > sum(len(v) for v in r["slots_by_day"].values())
@@ -55,7 +72,7 @@ def test_slots_in_the_past_rejected(toolbox, session):
 
 # ---- booking -------------------------------------------------------------------------------------------
 def book(tb, s, start="2026-12-11T14:00", **kw):
-    args = dict(event_type_id=1001, start=start, attendee_name="Dana Lee", attendee_email="dana@example.com")
+    args = dict(event_type_id=1001, start=start, attendee_name="Pepper Potts", attendee_email="pepper@stark.com")
     args.update(kw)
     return tb.run(s, "create_booking", args)
 
@@ -65,7 +82,7 @@ def test_book_happy_path_sends_utc_and_attendee_tz(toolbox, session, cal_state):
     assert r["ok"] and r["booking"]["start_local"] == "Fri Dec 11, 2:00 PM EST"
     post = [x for x in cal_state.requests if x["method"] == "POST"][-1]["body"]
     assert post["start"] == "2026-12-11T19:00:00Z"
-    assert post["attendee"] == {"name": "Dana Lee", "email": "dana@example.com", "timeZone": "America/New_York",
+    assert post["attendee"] == {"name": "Pepper Potts", "email": "pepper@stark.com", "timeZone": "America/New_York",
                                 "language": "en"}
     assert post["eventTypeId"] == 1001
 
@@ -121,7 +138,7 @@ def test_race_lost_between_check_and_write_still_returns_alternatives(toolbox, s
     def stale(*a, **k):  # the pre-check sees a free slot that is then taken
         return [{"start": "2026-12-11T19:00:00Z", "end": None}] if a[1] == __import__("datetime").datetime(2026, 12, 11, 19, 0, tzinfo=__import__("datetime").timezone.utc) else real(*a, **k)
     monkeypatch.setattr(cal, "slots", stale)
-    cal_state.add_booking("Sneaky", NOW.replace(day=11, hour=19), 30, 1001, "Z", "z@example.com")
+    cal_state.add_booking("Sneaky", NOW.replace(day=11, hour=19), 30, 1001, "Natasha Romanoff", "natasha@example.com")
     r = book(toolbox, session, start="2026-12-11T14:00")
     assert r["error"] == "slot_unavailable" and "just taken" in r["message"]
 
@@ -131,7 +148,7 @@ def test_same_booking_twice_is_idempotent(toolbox, session, cal_state):
     second = book(toolbox, session)
     assert first["ok"] and second["already_booked"]
     assert len([b for b in cal_state.bookings.values() if b["title"] == "30 Min Intro" and
-                b["attendees"][0]["email"] == "dana@example.com"]) == 1
+                b["attendees"][0]["email"] == "pepper@stark.com"]) == 1
 
 
 def test_wrong_duration_for_event_type(toolbox, session):
@@ -173,7 +190,7 @@ def test_cancel_needs_confirmation_on_a_later_turn(toolbox, session, cal_state):
     uid = booking_uid(cal_state, "Roadmap sync")
     session.user_turn = 1
     r1 = run(toolbox, session, "cancel_booking", booking_uid=uid)
-    assert r1["error"] == "confirmation_required" and "Priya Nair" in r1["message"]
+    assert r1["error"] == "confirmation_required" and "Tony Stark" in r1["message"]
     # model tries to self-confirm in the same turn: refused
     r2 = run(toolbox, session, "cancel_booking", booking_uid=uid, confirmed=True)
     assert r2["error"] == "confirmation_required"
@@ -214,6 +231,40 @@ def test_reschedule_flow_uses_reschedule_uid_and_confirms(toolbox, session, cal_
     assert cal_state.bookings[uid]["status"] == "cancelled"
     post = [x for x in cal_state.requests if x["path"].endswith("/reschedule")][-1]
     assert post["body"] == {"start": "2026-12-11T21:00:00Z", "reschedulingReason": "conflict"}
+
+
+def test_rescheduled_booking_can_be_cancelled_after_one_confirmation(toolbox, session, cal_state):
+    session.user_turn = 1
+    first = book(toolbox, session, start="2026-12-11T14:00")
+    second = book(toolbox, session, start="2026-12-11T14:30", attendee_name="Bruce Banner",
+                  attendee_email="bruce@example.com")
+
+    session.user_turn = 2
+    assert run(toolbox, session, "reschedule_booking", booking_uid=first["booking"]["uid"],
+               new_start="2026-12-11T16:00")["error"] == "confirmation_required"
+    session.user_turn = 3
+    moved_first = run(toolbox, session, "reschedule_booking", booking_uid=first["booking"]["uid"],
+                      new_start="2026-12-11T16:00", confirmed=True)
+    assert moved_first["ok"]
+    first_new_uid = moved_first["booking"]["uid"]
+    assert first_new_uid != first["booking"]["uid"]
+
+    assert run(toolbox, session, "reschedule_booking", booking_uid=second["booking"]["uid"],
+               new_start="2026-12-11T16:30")["error"] == "confirmation_required"
+    session.user_turn = 4
+    moved_second = run(toolbox, session, "reschedule_booking", booking_uid=second["booking"]["uid"],
+                       new_start="2026-12-11T16:30", confirmed=True)
+    assert moved_second["ok"]
+    second_new_uid = moved_second["booking"]["uid"]
+
+    same_turn_cancel = run(toolbox, session, "cancel_booking", booking_uid=second_new_uid, confirmed=True)
+    assert same_turn_cancel["error"] == "confirmation_required"
+    assert cal_state.bookings[second_new_uid]["status"] == "accepted"
+
+    session.user_turn = 5
+    first_cancel = run(toolbox, session, "cancel_booking", booking_uid=first_new_uid, confirmed=True)
+    assert first_cancel["ok"]
+    assert cal_state.bookings[first_new_uid]["status"] == "cancelled"
 
 
 def test_reschedule_to_taken_slot_gives_alternatives(toolbox, session, cal_state):

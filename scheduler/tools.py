@@ -376,6 +376,7 @@ class Toolbox:
                 d["message"] += " The change may or may not have happened: call list_bookings before trying again."
                 return d
             raise
+        s.seen[nb["uid"]] = s.user_turn
         return {"ok": True, "booking": self._booking_view(nb, s.tz), "previous_start": human(b["start"], s.tz)}
 
     def _t_cancel_booking(self, s: Session, booking_uid: str, reason: str | None = None,
