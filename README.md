@@ -12,12 +12,14 @@ pip install -r requirements-dev.txt
 cp .env.example .env        # then fill in the keys
 ```
 
-**Without a cal.com account** (bundled mock, seeded with a few meetings):
+**Without a cal.com account** (bundled mock, seeded with Roadmap sync with Tony Stark, Investor catch-up with Thanos, and Design review with Steve Rogers):
 
 ```bash
 python -m scheduler web --mock        # http://127.0.0.1:8000
 python -m scheduler cli --mock        # same thing in the terminal
 ```
+
+`--mock` replaces Cal.com only. The running assistant still calls Anthropic, so `ANTHROPIC_API_KEY` is required. The test suite uses a scripted fake LLM and needs no API keys.
 
 **Against your real cal.com account:**
 
@@ -28,13 +30,25 @@ python -m scheduler cli --mock        # same thing in the terminal
 
 Only `.env.example` is committed. `.env` is git-ignored.
 
+## Seed a live demo calendar
+
+Set `DEMO_EMAIL` in `.env` to an inbox you control. The seed script creates a unique plus-address for each Marvel attendee, all delivered to that inbox; cleanup recognizes those same addresses. Preview first, then apply:
+
+```bash
+python scripts/seed_demo.py
+python scripts/seed_demo.py --apply
+python scripts/seed_demo.py --cleanup --apply
+```
+
+These are real bookings and send invitations. Use the same `DEMO_EMAIL` for cleanup.
+
 ## Tests
 
 ```bash
 pytest -q
 ```
 
-71 tests, about two seconds, no network and no API keys. They run against an in-repo mock of the cal.com v2 endpoints (`mock_calcom/`) and a scripted fake LLM. Covered: timezone and DST handling, availability, double booking, race conditions, idempotent retries, the confirmation rules for cancel/reschedule, API outages and timeouts, pagination, transcript validity after history trimming, and the HTTP endpoints.
+76 tests, about two seconds, no network and no API keys. They run against an in-repo mock of the cal.com v2 endpoints (`mock_calcom/`) and a scripted fake LLM. Covered: timezone and DST handling, availability, double booking, race conditions, idempotent retries, the confirmation rules for cancel/reschedule, API outages and timeouts, pagination, transcript validity after history trimming, and the HTTP endpoints.
 
 `scripts/smoke.py` drives a running instance through the same `/api/chat` endpoint the UI uses, with the real model:
 
@@ -88,7 +102,7 @@ browser / CLI -> FastAPI (/api/chat) -> Agent loop -> Claude (tool use)
 
 - Stream replies and show proposed slots as clickable chips.
 - Persist sessions and add auth, then deploy it behind a login.
-- Run an eval set of real phrasings ("push my 3pm back an hour", "anything with Priya next week") against the real model and track pass rate when the prompt or model changes.
+- Run an eval set of real phrasings ("push my 3pm back an hour", "anything with Tony next week") against the real model and track pass rate when the prompt or model changes.
 - Support team and recurring event types and required booking fields.
 - Proactive help: flag conflicts, suggest reschedules when someone cancels.
 
