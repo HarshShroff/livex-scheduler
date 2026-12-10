@@ -57,7 +57,7 @@ def test_writes_never_retry(cal, cal_state):
     cal_state.faults.append({"match": "POST /v2/bookings", "status": 503, "times": 1})
     from datetime import timedelta
     with pytest.raises(CalComError):
-        cal.create_booking(1001, NOW + timedelta(days=3), "A", "a@example.com", "America/New_York")
+        cal.create_booking(1001, NOW + timedelta(days=3), "Peter Parker", "peter@example.com", "America/New_York")
     assert len([r for r in cal_state.requests if r["method"] == "POST"]) == 1
 
 
@@ -88,7 +88,7 @@ def test_pagination_follows_cursor(settings):
     st = app.state.cal
     from datetime import timedelta
     for i in range(5):
-        st.add_booking(f"extra{i}", NOW + timedelta(days=10, hours=i), 30, 1001, "X", f"x{i}@example.com")
+        st.add_booking(f"extra{i}", NOW + timedelta(days=10, hours=i), 30, 1001, "Peter Parker", f"peter{i}@example.com")
     c = CalComClient(settings, http=TestClient(app, base_url="http://mock"), sleep=lambda s: None)
     items, truncated = c.list_bookings(status="upcoming", max_items=100)
     assert len(items) == 8 and not truncated
