@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scheduling assistant</title>
+<style>
+  :root { --bg:#f6f5f2; --card:#fff; --ink:#1d1d1b; --muted:#6d6c66; --accent:#1f5fff; --line:#e5e3dc; --user:#1f5fff; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--ink);
+         height:100vh; display:flex; justify-content:center; }
+  .app { display:grid; grid-template-columns: 1fr 280px; gap:16px; width:min(1000px,100%); padding:16px; height:100%; }
+  @media (max-width: 760px) { .app { grid-template-columns: 1fr; } aside { display:none; } }
+  main, aside { background:var(--card); border:1px solid var(--line); border-radius:14px; display:flex; flex-direction:column; min-height:0; }
+  header { padding:14px 18px; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; align-items:center; }
+  header h1 { font-size:16px; margin:0; } header small { color:var(--muted); }
+  #log { flex:1; overflow-y:auto; padding:18px; display:flex; flex-direction:column; gap:10px; }
+  .msg { max-width:82%; padding:10px 14px; border-radius:14px; white-space:pre-wrap; word-wrap:break-word; }
+  .bot { background:#f0efe9; align-self:flex-start; border-bottom-left-radius:4px; }
+  .me { background:var(--user); color:#fff; align-self:flex-end; border-bottom-right-radius:4px; }
+  .err { background:#fdecec; color:#8a1f1f; align-self:flex-start; }
+  .trace { align-self:flex-start; font-size:12px; color:var(--muted); display:flex; gap:6px; flex-wrap:wrap; }
+  .trace span { background:#fff; border:1px solid var(--line); border-radius:999px; padding:1px 8px; }
+  .trace span.bad { border-color:#e3a3a3; color:#8a1f1f; }
+  .dots { color:var(--muted); font-style:italic; }
+  .chips { padding:0 18px 10px; display:flex; gap:8px; flex-wrap:wrap; }
+  .chips button { background:#fff; border:1px solid var(--line); border-radius:999px; padding:6px 12px; cursor:pointer; font:inherit; font-size:13px; color:var(--ink); }
+  .chips button:hover { border-color:var(--accent); color:var(--accent); }
+  form { display:flex; gap:8px; padding:12px; border-top:1px solid var(--line); }
+  input[type=text] { flex:1; padding:11px 14px; border:1px solid var(--line); border-radius:10px; font:inherit; }
+  input[type=text]:focus { outline:2px solid #c9d8ff; border-color:var(--accent); }
+  button.send { background:var(--accent); color:#fff; border:0; border-radius:10px; padding:0 18px; font:inherit; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:default; }
+  aside h2 { font-size:14px; margin:0; padding:14px 16px; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; }
+  aside h2 a { color:var(--muted); font-weight:normal; cursor:pointer; font-size:12px; }
+  #upcoming { overflow-y:auto; padding:8px 16px; }
+  .bk { padding:10px 0; border-bottom:1px solid var(--line); } .bk:last-child { border:0; }
+  .bk b { display:block; font-size:14px; } .bk span { color:var(--muted); font-size:13px; }
+  .empty { color:var(--muted); padding:10px 0; }
+</style>
+</head>
+<body>
+<div class="app">
+  <main>
+    <header><h1>Scheduling assistant</h1><small id="tz"></small></header>
+    <div id="log"></div>
+    <div class="chips" id="chips">
+      <button>What's on my calendar this week?</button>
+      <button>Book a 30-min intro Thursday afternoon</button>
+      <button>Move my 3pm to later today</button>
+      <button>Cancel my next meeting</button>
+    </div>
+    <form id="f"><input id="q" type="text" placeholder="Ask me to book, move, cancel, or check your calendar..." autocomplete="off" autofocus>
+      <button class="send" id="send">Send</button></form>
+  </main>
+  <aside>
+    <h2>Upcoming <a id="refresh">refresh</a></h2>
+    <div id="upcoming"></div>
+  </aside>
+</div>
+<script>
+const log = document.getElementById('log'), q = document.getElementById('q'), send = document.getElementById('send');
+let sid = localStorage.getItem('sid') || null;
+
+function add(cls, text) { const d = document.createElement('div'); d.className = 'msg ' + cls; d.textContent = text; log.appendChild(d); log.scrollTop = log.scrollHeight; return d; }
+function trace(events) {
+  if (!events.length) return;
+  const d = document.createElement('div'); d.className = 'trace';
+  events.forEach(e => { const s = document.createElement('span'); if (!e.ok) s.className = 'bad'; s.textContent = e.tool.replace(/_/g, ' ') + (e.ok ? '' : ' (' + (e.error || 'failed') + ')'); d.appendChild(s); });
+  log.appendChild(d);
+}
+async function loadUpcoming() {
+  const box = document.getElementById('upcoming');
+  try {
+    const r = await fetch('/api/bookings' + (sid ? '?session_id=' + sid : ''));
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.detail || 'error');
+    box.innerHTML = j.bookings.length ? '' : '<div class="empty">Nothing upcoming.</div>';
+    j.bookings.forEach(b => { const d = document.createElement('div'); d.className = 'bk'; d.innerHTML = '<b></b><span></span>'; d.children[0].textContent = b.title; d.children[1].textContent = b.when + (b.with ? ' · ' + b.with : ''); box.appendChild(d); });
+    document.getElementById('tz').textContent = j.timezone;
+  } catch (e) { box.innerHTML = '<div class="empty">Could not load bookings.</div>'; }
+}
+async function ask(text) {
+  if (!text.trim()) return;
+  document.getElementById('chips').style.display = 'none';
+  add('me', text); q.value = ''; send.disabled = true; q.disabled = true;
+  const wait = add('bot dots', 'Working on it...');
+  try {
+    const r = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: text, session_id: sid }) });
+    const j = await r.json();
+    wait.remove();
+    if (!r.ok) { add('err', 'Request failed: ' + (typeof j.detail === 'string' ? j.detail : 'check your message and try again.')); }
+    else { sid = j.session_id; localStorage.setItem('sid', sid); trace(j.tool_events); add('bot', j.reply); document.getElementById('tz').textContent = j.timezone; loadUpcoming(); }
+  } catch (e) { wait.remove(); add('err', 'Could not reach the server. Is it still running?'); }
+  send.disabled = false; q.disabled = false; q.focus();
+}
+document.getElementById('f').addEventListener('submit', e => { e.preventDefault(); ask(q.value); });
+document.querySelectorAll('#chips button').forEach(b => b.addEventListener('click', () => ask(b.textContent)));
+document.getElementById('refresh').addEventListener('click', loadUpcoming);
+add('bot', 'Hi. Tell me what you need: book something, see your calendar, move or cancel a meeting.');
+loadUpcoming();
+</script>
+</body>
+</html>
