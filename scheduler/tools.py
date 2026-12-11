@@ -67,7 +67,9 @@ TOOL_SPECS: list[dict] = [
     {
         "name": "create_booking",
         "description": "Book an event. Needs the attendee's real name and email (never invent them) and a start time "
-                       "that is open. Re-checks availability itself and returns alternatives if the slot is gone.",
+                       "that is open. Re-checks availability itself and returns alternatives if the slot is gone. "
+                       "If it overlaps an existing booking, explain the conflict and wait for confirmation before retrying "
+                       "with confirmed=true.",
         "input_schema": {
             "type": "object",
             "properties": {
@@ -78,6 +80,7 @@ TOOL_SPECS: list[dict] = [
                 "attendee_timezone": {"type": "string", "description": "IANA name; defaults to the user's timezone"},
                 "duration_minutes": {"type": "integer"},
                 "notes": {"type": "string"},
+                "confirmed": {"type": "boolean"},
             },
             "required": ["event_type_id", "start", "attendee_name", "attendee_email"],
         },
@@ -241,6 +244,29 @@ class Toolbox:
                     f"Not done. Describe this change to the user and wait for their answer: {summary}. Do not retry "
                     f"in this turn. If they clearly say yes in their next message, call again with confirmed=true.")
 
+    def _overlapping_bookings(self, start: datetime, end: datetime, exclude_uid: str | None = None) -> list[dict]:
+        items, _ = self.cal.list_bookings(status="upcoming", max_items=1000)
+        return [b for b in items if b["uid"] != exclude_uid
+                and parse_iso(b["start"]) < end and start < parse_iso(b["end"])]
+
+    def _overlap_confirmation(self, s: Session, action: str, conflicts: list[dict], confirmed: bool) -> dict | None:
+        conflict_uids = ",".join(sorted(b["uid"] for b in conflicts))
+        key = f"overlap:{action}:{conflict_uids}"
+        seen = s.seen.get(key)
+        if confirmed and seen is not None and s.user_turn > seen:
+            return None
+
+        s.seen[key] = s.user_turn
+        details = []
+        for booking in conflicts:
+            who = ", ".join(a["name"] for a in booking["attendees"])
+            details.append(f"'{booking['title']}' with {who} at {human(booking['start'], s.tz)}")
+        return _err("overlap_confirmation_required",
+                    "Not done. The requested time overlaps " + "; ".join(details) + ". Tell the user and ask "
+                    "whether they still want to proceed. Do not retry in this turn. If they clearly say yes in their "
+                    "next message, retry with confirmed=true.",
+                    overlapping_bookings=[self._booking_view(b, s.tz) for b in conflicts])
+
     # ------------------------------------------------------------------ tools
     def _t_set_timezone(self, s: Session, timezone: str) -> dict:
         get_zone(timezone)
@@ -295,7 +321,7 @@ class Toolbox:
 
     def _t_create_booking(self, s: Session, event_type_id: int, start: str, attendee_name: str, attendee_email: str,
                           attendee_timezone: str | None = None, duration_minutes: int | None = None,
-                          notes: str | None = None) -> dict:
+                          notes: str | None = None, confirmed: bool = False) -> dict:
         name, email = (attendee_name or "").strip(), (attendee_email or "").strip()
         if not name:
             return _err("missing_attendee_name", "Ask the user for the attendee's name.")
@@ -323,6 +349,12 @@ class Toolbox:
             if b["start"] == utc_z(start_utc) and b["status"] in ("accepted", "pending"):
                 return {"ok": True, "already_booked": True, "booking": self._booking_view(b, s.tz),
                         "message": "This exact booking already exists; nothing new was created."}
+        overlaps = self._overlapping_bookings(start_utc, end_utc)
+        if overlaps:
+            gate = self._overlap_confirmation(
+                s, f"create:{event_type_id}:{utc_z(start_utc)}:{email.lower()}", overlaps, confirmed)
+            if gate:
+                return gate
         # live availability check, with alternatives if taken
         open_slots = self.cal.slots(event_type_id, start_utc, end_utc, s.tz_name, duration_minutes)
         if utc_z(start_utc) not in {x["start"] for x in open_slots}:
@@ -354,6 +386,13 @@ class Toolbox:
             return _err("time_in_past", f"{human(new_utc, s.tz)} has already passed.")
         if utc_z(new_utc) == b["start"]:
             return _err("same_time", "That is the time it already has.")
+        new_end = new_utc + timedelta(minutes=b["duration_minutes"] or 30)
+        overlaps = self._overlapping_bookings(new_utc, new_end, exclude_uid=booking_uid)
+        if overlaps:
+            gate = self._overlap_confirmation(
+                s, f"reschedule:{booking_uid}:{utc_z(new_utc)}", overlaps, confirmed)
+            if gate:
+                return gate
         et = self._event_type(s, b["event_type_id"]) or {"id": b["event_type_id"], "title": b["title"]}
         open_slots = self.cal.slots(b["event_type_id"], new_utc, new_utc + timedelta(minutes=b["duration_minutes"] or 30),
                                     s.tz_name, None, booking_uid)

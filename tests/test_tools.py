@@ -119,14 +119,30 @@ def test_book_dst_gap_is_a_clear_error(toolbox, session):
 
 def test_double_booking_gets_alternatives_not_a_write(toolbox, session, cal_state):
     r = book(toolbox, session, start="2026-12-11T15:00")      # existing 15:00 Roadmap sync
-    assert r["error"] == "slot_unavailable"
-    assert r["alternatives"] and "2026-12-11T15:00-05:00" not in r["alternatives"]
-    assert any(a.startswith("2026-12-11T15:30") or a.startswith("2026-12-11T14:30") for a in r["alternatives"])
+    assert r["error"] == "overlap_confirmation_required" and "Tony Stark" in r["message"]
+    assert r["overlapping_bookings"][0]["uid"] == booking_uid(cal_state, "Roadmap sync")
     assert not [x for x in cal_state.requests if x["method"] == "POST"]
 
 
-def test_overlap_with_hour_long_booking_rejected(toolbox, session):
-    assert book(toolbox, session, start="2026-12-11T11:30")["error"] == "slot_unavailable"
+def test_booking_and_reschedule_warn_before_overlapping_a_meeting(toolbox, session, cal_state):
+    session.user_turn = 1
+    booking = book(toolbox, session, start="2026-12-11T15:00", attendee_name="Carol Danvers",
+                   attendee_email="carol@example.com")
+    assert booking["error"] == "overlap_confirmation_required"
+    assert "Tony Stark" in booking["message"]
+    assert not [request for request in cal_state.requests if request["method"] == "POST"]
+
+    session.user_turn = 2
+    uid = booking_uid(cal_state, "Roadmap sync")
+    move = run(toolbox, session, "reschedule_booking", booking_uid=uid, new_start="2026-12-11T11:30")
+    assert move["error"] == "overlap_confirmation_required"
+    assert "Thanos" in move["message"]
+    assert not [request for request in cal_state.requests if request["path"].endswith("/reschedule")]
+
+
+def test_overlap_with_hour_long_booking_warns(toolbox, session):
+    r = book(toolbox, session, start="2026-12-11T11:30")
+    assert r["error"] == "overlap_confirmation_required" and "Thanos" in r["message"]
 
 
 def test_outside_working_hours_rejected(toolbox, session):
@@ -135,10 +151,13 @@ def test_outside_working_hours_rejected(toolbox, session):
 
 def test_race_lost_between_check_and_write_still_returns_alternatives(toolbox, session, cal_state, cal, monkeypatch):
     real = cal.slots
-    def stale(*a, **k):  # the pre-check sees a free slot that is then taken
-        return [{"start": "2026-12-11T19:00:00Z", "end": None}] if a[1] == __import__("datetime").datetime(2026, 12, 11, 19, 0, tzinfo=__import__("datetime").timezone.utc) else real(*a, **k)
+    def stale(*a, **k):  # another booking appears after the overlap scan
+        target = __import__("datetime").datetime(2026, 12, 11, 19, 0, tzinfo=__import__("datetime").timezone.utc)
+        if a[1] == target:
+            cal_state.add_booking("Sneaky", target, 30, 1001, "Natasha Romanoff", "natasha@example.com")
+            return [{"start": "2026-12-11T19:00:00Z", "end": None}]
+        return real(*a, **k)
     monkeypatch.setattr(cal, "slots", stale)
-    cal_state.add_booking("Sneaky", NOW.replace(day=11, hour=19), 30, 1001, "Natasha Romanoff", "natasha@example.com")
     r = book(toolbox, session, start="2026-12-11T14:00")
     assert r["error"] == "slot_unavailable" and "just taken" in r["message"]
 
@@ -267,10 +286,10 @@ def test_rescheduled_booking_can_be_cancelled_after_one_confirmation(toolbox, se
     assert cal_state.bookings[first_new_uid]["status"] == "cancelled"
 
 
-def test_reschedule_to_taken_slot_gives_alternatives(toolbox, session, cal_state):
+def test_reschedule_to_booked_slot_warns_about_overlap(toolbox, session, cal_state):
     uid = booking_uid(cal_state, "Roadmap sync")
     r = run(toolbox, session, "reschedule_booking", booking_uid=uid, new_start="2026-12-11T11:00")
-    assert r["error"] == "slot_unavailable" and r["alternatives"]
+    assert r["error"] == "overlap_confirmation_required" and "Thanos" in r["message"]
 
 
 def test_reschedule_same_time_and_past(toolbox, session, cal_state):

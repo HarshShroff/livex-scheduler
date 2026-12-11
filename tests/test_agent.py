@@ -49,13 +49,13 @@ def test_system_prompt_carries_now_and_timezone(settings, toolbox, session):
 
 def test_failed_tool_is_flagged_is_error_and_model_can_recover(settings, toolbox, session):
     agent, _ = mk(settings, toolbox, [
-        call("create_booking", event_type_id=1001, start="2026-12-11T15:00", attendee_name="Steve Rogers", attendee_email="steve@example.com"),
-        text("3 PM is taken. How about 3:30?")])
-    r = agent.chat(session, "book Steve Rogers at 3 tomorrow")
+        call("create_booking", event_type_id=1001, start="2026-12-11T20:00", attendee_name="Steve Rogers", attendee_email="steve@example.com"),
+        text("8 PM is outside the available hours. How about another time?"),
+    ])
+    r = agent.chat(session, "book Steve Rogers at 8 tomorrow")
     res = tool_results(session.history)[0]
     assert res["is_error"] is True and json.loads(res["content"])["error"] == "slot_unavailable"
-    assert r.tool_events[0]["ok"] is False and "3:30" in r.reply
-
+    assert r.tool_events[0]["ok"] is False and "another time" in r.reply
 
 def test_cancel_requires_a_second_user_turn(settings, toolbox, session, cal_state):
     uid = booking_uid(cal_state, "Roadmap sync")
