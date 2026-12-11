@@ -54,7 +54,7 @@ These are real bookings and send invitations. Use the same `DEMO_EMAIL` for clea
 pytest -q
 ```
 
-79 tests, about two seconds, no network and no API keys. They run against an in-repo mock of the cal.com v2 endpoints (`mock_calcom/`) and a scripted fake LLM. Covered: timezone and DST handling, availability, double booking, race conditions, idempotent retries, the confirmation rules for cancel/reschedule, API outages and timeouts, pagination, transcript validity after history trimming, and the HTTP endpoints.
+81 tests, about two seconds, no network and no API keys. They run against an in-repo mock of the cal.com v2 endpoints (`mock_calcom/`) and a scripted fake LLM. Covered: timezone and DST handling, availability, double booking, race conditions, idempotent retries, the confirmation rules for cancel/reschedule, API outages and timeouts, pagination, transcript validity after history trimming, and the HTTP endpoints.
 
 `scripts/smoke.py` drives a running instance through the same `/api/chat` endpoint the UI uses, with the real model:
 

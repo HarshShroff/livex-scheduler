@@ -45,6 +45,7 @@ def test_system_prompt_carries_now_and_timezone(settings, toolbox, session):
     sysmsg = agent._system(session)
     assert "Thursday 2026-12-10 09:00" in sysmsg and "America/New_York" in sysmsg
     assert "Don't guess why a time is unavailable" in sysmsg
+    assert "preflight overlaps before asking for missing attendee name/email" in sysmsg
     assert "Retry with confirmed=true only after a clear yes" in sysmsg
     assert "include the meeting link or location" in sysmsg
 
@@ -58,6 +59,20 @@ def test_failed_tool_is_flagged_is_error_and_model_can_recover(settings, toolbox
     res = tool_results(session.history)[0]
     assert res["is_error"] is True and json.loads(res["content"])["error"] == "slot_unavailable"
     assert r.tool_events[0]["ok"] is False and "another time" in r.reply
+
+
+def test_booking_overlap_preflight_precedes_missing_attendee_details(settings, toolbox, session, cal_state):
+    agent, _ = mk(settings, toolbox, [
+        call("create_booking", event_type_id=1001, start="2026-12-11T15:00"),
+        text("That time overlaps Roadmap sync with Tony Stark. Should I proceed? I also need the attendee's name and email."),
+    ])
+    r = agent.chat(session, "book a 30-minute intro tomorrow at 3")
+    result = json.loads(tool_results(session.history)[0]["content"])
+
+    assert result["error"] == "overlap_confirmation_required"
+    assert "Tony Stark" in r.reply and "name and email" in r.reply
+    assert not [request for request in cal_state.requests if request["method"] == "POST"]
+
 
 def test_cancel_requires_a_second_user_turn(settings, toolbox, session, cal_state):
     uid = booking_uid(cal_state, "Roadmap sync")
