@@ -34,6 +34,8 @@ Only `.env.example` is committed. `.env` is git-ignored.
 
 Set `DEMO_EMAIL` in `.env` to an inbox you control. The seed script creates a unique plus-address for each Marvel attendee, all delivered to that inbox; cleanup recognizes those same addresses. Preview first, then apply:
 
+The first booking is planned for today; the remaining bookings are spaced across next Monday, subject to your Cal.com availability.
+
 ```bash
 python scripts/seed_demo.py
 python scripts/seed_demo.py --apply
@@ -48,7 +50,7 @@ These are real bookings and send invitations. Use the same `DEMO_EMAIL` for clea
 pytest -q
 ```
 
-78 tests, about two seconds, no network and no API keys. They run against an in-repo mock of the cal.com v2 endpoints (`mock_calcom/`) and a scripted fake LLM. Covered: timezone and DST handling, availability, double booking, race conditions, idempotent retries, the confirmation rules for cancel/reschedule, API outages and timeouts, pagination, transcript validity after history trimming, and the HTTP endpoints.
+79 tests, about two seconds, no network and no API keys. They run against an in-repo mock of the cal.com v2 endpoints (`mock_calcom/`) and a scripted fake LLM. Covered: timezone and DST handling, availability, double booking, race conditions, idempotent retries, the confirmation rules for cancel/reschedule, API outages and timeouts, pagination, transcript validity after history trimming, and the HTTP endpoints.
 
 `scripts/smoke.py` drives a running instance through the same `/api/chat` endpoint the UI uses, with the real model:
 

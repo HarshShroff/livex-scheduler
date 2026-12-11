@@ -12,7 +12,7 @@ import argparse
 import os
 import re
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -52,24 +52,38 @@ def pick_event_type(cal, wanted):
     return ets[0]
 
 
-def plan_slots(cal, et, tz_name, days, count):
-    now = datetime.now(timezone.utc) + timedelta(hours=2)
-    slots = cal.slots(et["id"], now, now + timedelta(days=days), tz_name)
+def plan_slots(cal, et, tz_name, days, count, now=None):
+    start = (now or datetime.now(timezone.utc)) + timedelta(hours=2)
     tz = get_zone(tz_name)
+    today = start.astimezone(tz).date()
+    days_until_monday = (7 - today.weekday()) % 7 or 7
+    monday = today + timedelta(days=days_until_monday)
+    monday_end = datetime.combine(monday + timedelta(days=1), time.min, tz)
+    end = max(start + timedelta(days=days), monday_end)
+    slots = cal.slots(et["id"], start, end, tz_name)
     by_day = {}
     for s in slots:
         d = parse_iso(s["start"]).astimezone(tz)
         if d.weekday() < 5 and 9 <= d.hour < 17:
             by_day.setdefault(d.date(), []).append(s["start"])
-    picked = []
-    # round-robin across days so the calendar looks lived-in, spaced within a day
-    for i in range(6):
-        for day in sorted(by_day):
-            lst = by_day[day]
-            idx = i * 3
-            if idx < len(lst) and len(picked) < count:
-                picked.append(lst[idx])
-    return sorted(picked)[:count]
+    today_slots = sorted(by_day.get(today, []))
+    monday_slots = sorted(by_day.get(monday, []))
+    requested = min(max(count, 0), len(PEOPLE))
+    if not requested or not today_slots:
+        return []
+
+    picked = [today_slots[0]]
+    remaining = requested - 1
+    if remaining:
+        min_stride = max(1, ((et.get("length_minutes") or 30) + 29) // 30)
+        stride = max(min_stride, 3)
+        while stride > min_stride and (len(monday_slots) - 1) // stride + 1 < remaining:
+            stride -= 1
+        monday_picks = monday_slots[::stride][:remaining]
+        if len(monday_picks) < remaining:
+            return []
+        picked.extend(monday_picks)
+    return sorted(picked)
 
 
 def seeded(cal, addresses):
@@ -126,7 +140,7 @@ def main():
     existing = {(x["email"].lower(), b["start"]) for b in already for x in b["attendees"]}
     starts = plan_slots(cal, et, s.user_timezone, a.days, min(a.count, len(PEOPLE)))
     if not starts:
-        sys.exit("No open weekday slots in the window; widen --days or check availability in cal.com.")
+        sys.exit("Could not find one open slot today and the rest on next Monday; check availability in cal.com.")
     made = 0
     for name, start in zip(PEOPLE, starts):
         email = addresses[name]
