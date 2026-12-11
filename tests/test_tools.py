@@ -16,6 +16,7 @@ def test_list_bookings_for_a_local_day_in_user_tz(toolbox, session):
     assert r["ok"] and r["count"] == 2
     assert [b["start_local"] for b in r["bookings"]] == ["Fri Dec 11, 11:00 AM EST", "Fri Dec 11, 3:00 PM EST"]
     assert r["bookings"][0]["start_utc"] == "2026-12-11T16:00:00Z"
+    assert r["bookings"][0]["location"].startswith("https://app.cal.com/video/")
 
 
 def test_list_bookings_empty_day(toolbox, session):
@@ -80,6 +81,7 @@ def book(tb, s, start="2026-12-11T14:00", **kw):
 def test_book_happy_path_sends_utc_and_attendee_tz(toolbox, session, cal_state):
     r = book(toolbox, session)
     assert r["ok"] and r["booking"]["start_local"] == "Fri Dec 11, 2:00 PM EST"
+    assert r["booking"]["location"].startswith("https://app.cal.com/video/")
     post = [x for x in cal_state.requests if x["method"] == "POST"][-1]["body"]
     assert post["start"] == "2026-12-11T19:00:00Z"
     assert post["attendee"] == {"name": "Pepper Potts", "email": "pepper@stark.com", "timeZone": "America/New_York",
