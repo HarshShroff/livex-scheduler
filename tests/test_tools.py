@@ -140,6 +140,21 @@ def test_booking_and_reschedule_warn_before_overlapping_a_meeting(toolbox, sessi
     assert not [request for request in cal_state.requests if request["path"].endswith("/reschedule")]
 
 
+def test_overlap_confirmation_requires_the_next_user_turn(toolbox, session):
+    session.user_turn = 1
+    kwargs = dict(start="2026-12-11T15:00", attendee_name="Carol Danvers", attendee_email="carol@example.com")
+    first = book(toolbox, session, **kwargs)
+    assert first["error"] == "overlap_confirmation_required"
+
+    same_turn = book(toolbox, session, confirmed=True, **kwargs)
+    assert same_turn["error"] == "overlap_confirmation_required"
+
+    session.user_turn = 2
+    confirmed = book(toolbox, session, confirmed=True, **kwargs)
+    assert confirmed["error"] == "slot_unavailable"
+    assert not session.overlap_warnings
+
+
 def test_overlap_with_hour_long_booking_warns(toolbox, session):
     r = book(toolbox, session, start="2026-12-11T11:30")
     assert r["error"] == "overlap_confirmation_required" and "Thanos" in r["message"]

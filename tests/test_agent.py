@@ -45,6 +45,7 @@ def test_system_prompt_carries_now_and_timezone(settings, toolbox, session):
     sysmsg = agent._system(session)
     assert "Thursday 2026-12-10 09:00" in sysmsg and "America/New_York" in sysmsg
     assert "Don't guess why a time is unavailable" in sysmsg
+    assert "Retry with confirmed=true only after a clear yes" in sysmsg
 
 
 def test_failed_tool_is_flagged_is_error_and_model_can_recover(settings, toolbox, session):

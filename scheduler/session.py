@@ -17,6 +17,8 @@ class Session:
     user_turn: int = 0
     # booking uid -> user turn on which the model last saw / was told about it (see Toolbox._confirm_gate)
     seen: dict[str, int] = field(default_factory=dict)
+    # overlap action fingerprint -> user turn on which the warning was presented
+    overlap_warnings: dict[str, int] = field(default_factory=dict)
     event_types: list[dict] | None = None
     lock: threading.Lock = field(default_factory=threading.Lock)
 

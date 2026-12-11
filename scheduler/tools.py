@@ -252,11 +252,15 @@ class Toolbox:
     def _overlap_confirmation(self, s: Session, action: str, conflicts: list[dict], confirmed: bool) -> dict | None:
         conflict_uids = ",".join(sorted(b["uid"] for b in conflicts))
         key = f"overlap:{action}:{conflict_uids}"
-        seen = s.seen.get(key)
-        if confirmed and seen is not None and s.user_turn > seen:
+        for pending_key, warning_turn in tuple(s.overlap_warnings.items()):
+            if s.user_turn - warning_turn > 1:
+                del s.overlap_warnings[pending_key]
+        seen = s.overlap_warnings.get(key)
+        if confirmed and seen == s.user_turn - 1:
+            del s.overlap_warnings[key]
             return None
 
-        s.seen[key] = s.user_turn
+        s.overlap_warnings[key] = s.user_turn
         details = []
         for booking in conflicts:
             who = ", ".join(a["name"] for a in booking["attendees"])
