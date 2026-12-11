@@ -142,6 +142,14 @@ def test_booking_and_reschedule_warn_before_overlapping_a_meeting(toolbox, sessi
     assert not [request for request in cal_state.requests if request["path"].endswith("/reschedule")]
 
 
+def test_booking_overlap_is_checked_before_missing_attendee_details(toolbox, session):
+    overlap = toolbox.run(session, "create_booking", {"event_type_id": 1001, "start": "2026-12-11T15:00"})
+    assert overlap["error"] == "overlap_confirmation_required" and "Tony Stark" in overlap["message"]
+
+    missing_details = toolbox.run(session, "create_booking", {"event_type_id": 1001, "start": "2026-12-11T14:00"})
+    assert missing_details["error"] == "missing_attendee_name"
+
+
 def test_overlap_confirmation_requires_the_next_user_turn(toolbox, session):
     session.user_turn = 1
     kwargs = dict(start="2026-12-11T15:00", attendee_name="Carol Danvers", attendee_email="carol@example.com")

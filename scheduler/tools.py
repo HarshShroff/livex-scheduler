@@ -67,22 +67,23 @@ TOOL_SPECS: list[dict] = [
     {
         "name": "create_booking",
         "description": "Book an event. Needs the attendee's real name and email (never invent them) and a start time "
-                       "that is open. Re-checks availability itself and returns alternatives if the slot is gone. "
-                       "If it overlaps an existing booking, explain the conflict and wait for confirmation before retrying "
-                       "with confirmed=true.",
+                       "that is open. When event type and exact start are known, attendee details may be omitted to check "
+                       "for overlaps first. Re-checks availability before writing and returns alternatives if the slot is "
+                       "gone. If it overlaps an existing booking, explain the conflict and wait for confirmation before "
+                       "retrying with confirmed=true.",
         "input_schema": {
             "type": "object",
             "properties": {
                 "event_type_id": {"type": "integer"},
                 "start": {"type": "string", "description": "Local ISO 8601, or with an explicit offset / Z"},
-                "attendee_name": {"type": "string"},
-                "attendee_email": {"type": "string"},
+                "attendee_name": {"type": "string", "description": "Required before creating; may be omitted for overlap preflight"},
+                "attendee_email": {"type": "string", "description": "Required before creating; may be omitted for overlap preflight"},
                 "attendee_timezone": {"type": "string", "description": "IANA name; defaults to the user's timezone"},
                 "duration_minutes": {"type": "integer"},
                 "notes": {"type": "string"},
                 "confirmed": {"type": "boolean"},
             },
-            "required": ["event_type_id", "start", "attendee_name", "attendee_email"],
+            "required": ["event_type_id", "start"],
         },
     },
     {
@@ -323,16 +324,11 @@ class Toolbox:
             s.seen[x["uid"]] = s.user_turn
         return {"ok": True, "timezone": s.tz_name, "count": len(views), "truncated": truncated, "bookings": views}
 
-    def _t_create_booking(self, s: Session, event_type_id: int, start: str, attendee_name: str, attendee_email: str,
+    def _t_create_booking(self, s: Session, event_type_id: int, start: str, attendee_name: str | None = None,
+                          attendee_email: str | None = None,
                           attendee_timezone: str | None = None, duration_minutes: int | None = None,
                           notes: str | None = None, confirmed: bool = False) -> dict:
         name, email = (attendee_name or "").strip(), (attendee_email or "").strip()
-        if not name:
-            return _err("missing_attendee_name", "Ask the user for the attendee's name.")
-        if not EMAIL_RE.match(email):
-            return _err("invalid_attendee_email", f"'{email}' is not a valid email address. Ask the user for the real one.")
-        att_tz = attendee_timezone or s.tz_name
-        get_zone(att_tz)
         et = self._event_type(s, event_type_id)
         if et is None:
             return _err("unknown_event_type", f"No event type with id {event_type_id}.",
@@ -347,18 +343,27 @@ class Toolbox:
             return _err("time_in_past", f"{human(start_utc, s.tz)} has already passed.")
         end_utc = start_utc + timedelta(minutes=length)
         # idempotency: same attendee + same start already booked -> report it, do not book again
-        existing, _ = self.cal.list_bookings(status="upcoming", after_start=start_utc - timedelta(minutes=1),
-                                             before_end=end_utc + timedelta(minutes=1), attendee_email=email)
-        for b in existing:
-            if b["start"] == utc_z(start_utc) and b["status"] in ("accepted", "pending"):
-                return {"ok": True, "already_booked": True, "booking": self._booking_view(b, s.tz),
-                        "message": "This exact booking already exists; nothing new was created."}
+        if EMAIL_RE.match(email):
+            existing, _ = self.cal.list_bookings(status="upcoming", after_start=start_utc - timedelta(minutes=1),
+                                                 before_end=end_utc + timedelta(minutes=1), attendee_email=email)
+            for b in existing:
+                if b["start"] == utc_z(start_utc) and b["status"] in ("accepted", "pending"):
+                    return {"ok": True, "already_booked": True, "booking": self._booking_view(b, s.tz),
+                            "message": "This exact booking already exists; nothing new was created."}
         overlaps = self._overlapping_bookings(start_utc, end_utc)
         if overlaps:
             gate = self._overlap_confirmation(
-                s, f"create:{event_type_id}:{utc_z(start_utc)}:{email.lower()}", overlaps, confirmed)
+                s, f"create:{event_type_id}:{utc_z(start_utc)}:{length}", overlaps, confirmed)
             if gate:
                 return gate
+        if not name:
+            return _err("missing_attendee_name", "Ask the user for the attendee's name.")
+        if not email:
+            return _err("missing_attendee_email", "Ask the user for the attendee's email address.")
+        if not EMAIL_RE.match(email):
+            return _err("invalid_attendee_email", f"'{email}' is not a valid email address. Ask the user for the real one.")
+        att_tz = attendee_timezone or s.tz_name
+        get_zone(att_tz)
         # live availability check, with alternatives if taken
         open_slots = self.cal.slots(event_type_id, start_utc, end_utc, s.tz_name, duration_minutes)
         if utc_z(start_utc) not in {x["start"] for x in open_slots}:
