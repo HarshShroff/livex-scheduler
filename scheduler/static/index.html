@@ -76,7 +76,19 @@ async function loadUpcoming() {
     const j = await r.json();
     if (!r.ok) throw new Error(j.detail || 'error');
     box.innerHTML = j.bookings.length ? '' : '<div class="empty">Nothing upcoming.</div>';
-    j.bookings.forEach(b => { const d = document.createElement('div'); d.className = 'bk'; d.innerHTML = '<b></b><span></span>'; d.children[0].textContent = b.title; d.children[1].textContent = b.when + (b.with ? ' · ' + b.with : ''); box.appendChild(d); });
+    j.bookings.forEach(b => {
+      const d = document.createElement('div'); d.className = 'bk'; d.innerHTML = '<b></b><span></span><a></a>';
+      d.children[0].textContent = b.title;
+      d.children[1].textContent = b.when + (b.with ? ' · ' + b.with : '');
+      const location = String(b.location || '').trim(), link = d.children[2];
+      if (/^https?:\/\//i.test(location)) {
+        link.href = location; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = 'Join meeting';
+      } else {
+        link.remove();
+        if (location) { const place = document.createElement('span'); place.textContent = 'Location: ' + location; d.appendChild(place); }
+      }
+      box.appendChild(d);
+    });
     document.getElementById('tz').textContent = j.timezone;
   } catch (e) { box.innerHTML = '<div class="empty">Could not load bookings.</div>'; }
 }

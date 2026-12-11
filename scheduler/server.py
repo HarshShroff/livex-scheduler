@@ -82,7 +82,7 @@ def create_app(settings: Settings, llm: LLM, http: httpx.Client | None = None,
             raise HTTPException(502, e.message)
         return {"timezone": tz.key, "bookings": [
             {"title": b["title"], "when": human(b["start"], tz),
-             "with": ", ".join(a["name"] for a in b["attendees"])} for b in items]}
+             "with": ", ".join(a["name"] for a in b["attendees"]), "location": b.get("location")} for b in items]}
 
     @app.get("/")
     def index():

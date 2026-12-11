@@ -39,6 +39,7 @@ def test_bookings_sidebar_and_reset(settings, mock_app):
     j = c.get("/api/bookings").json()
     assert [b["title"] for b in j["bookings"]] == ["Investor catch-up", "Roadmap sync", "Design review"]
     assert j["bookings"][0]["when"] == "Fri Dec 11, 11:00 AM EST"
+    assert j["bookings"][0]["location"].startswith("https://app.cal.com/video/")
     assert c.post("/api/reset", json={"session_id": "x"}).json() == {"ok": True}
 
 
@@ -51,4 +52,5 @@ def test_sidebar_reports_calcom_outage_as_502(settings, mock_app):
 def test_index_served(settings, mock_app):
     c = client(settings, mock_app, [])
     r = c.get("/")
-    assert r.status_code == 200 and "Scheduling assistant" in r.text and c.get("/api/health").json()["ok"]
+    assert r.status_code == 200 and "Scheduling assistant" in r.text and "Join meeting" in r.text
+    assert c.get("/api/health").json()["ok"]
