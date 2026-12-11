@@ -12,6 +12,10 @@ pip install -r requirements-dev.txt
 cp .env.example .env        # then fill in the keys
 ```
 
+**API keys.** The chat needs an Anthropic API key (`ANTHROPIC_API_KEY` in `.env`). The language part only talks to Claude, through one small class in `scheduler/llm.py`. Running against your own cal.com account also needs a `CAL_API_KEY`. The mock mode doesn't.
+
+**No key?** `pytest -q` needs no keys and no network, because it uses a scripted fake model and the bundled mock. The demo video shows the real model driving a real cal.com account.
+
 **Without a cal.com account** (bundled mock, seeded with Roadmap sync with Tony Stark, Investor catch-up with Thanos, and Design review with Steve Rogers):
 
 ```bash
